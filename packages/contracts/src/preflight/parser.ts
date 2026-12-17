@@ -12,6 +12,9 @@ const ENGINE_MODULES = new Set([
   "k6/crypto",
   "k6/execution",
   "k6/net/grpc",
+  "k6/timers",
+  "k6/ws",
+  "k6/websockets",
   "__user_script__.js",
 ]);
 

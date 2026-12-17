@@ -1,7 +1,6 @@
 import * as Result from "effect/Result";
 import { MAX_SCRIPT_BYTES } from "../limits.js";
 import { checkUnsupportedGrpc } from "./grpc-unsupported.js";
-import { hasWildcardRebindSuffix } from "./hosts.js";
 import { readModule } from "./module.js";
 import { parseScript } from "./parser.js";
 import { readOptions, type ScriptStage } from "./options.js";
@@ -80,16 +79,8 @@ export function analyzeK6Script(
       ok: false,
       code: err.code,
       message: err.message,
+      ...(err.targetHostnames ? { targetHostnames: err.targetHostnames } : {}),
     }));
-    const blocked = targets.targetHostnames.find(hasWildcardRebindSuffix);
-    if (blocked) {
-      return yield* Result.fail({
-        ok: false,
-        code: "ssrf_blocked_target",
-        message: `Blocked wildcard loopback domain '${blocked}'`,
-        targetHostnames: targets.targetHostnames,
-      } satisfies AnalyzedK6ScriptError);
-    }
     yield* Result.mapError(checkUnsupportedGrpc(module), failure("validation_error"));
     return { ok: true, transpiledJs, ...options, ...targets } satisfies AnalyzedK6Script;
   });

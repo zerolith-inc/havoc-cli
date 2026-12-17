@@ -8,8 +8,6 @@ import {
   shadowIdentifier,
   shadowPattern,
   isHttpNamespace,
-  isWsNamespace,
-  isWsConnect,
   isGrpcNamespace,
   unwrapChain,
 } from "./scope.js";
@@ -64,14 +62,6 @@ export function bindVariableDeclaration(
           scope.httpMethods.set(name, m);
           continue;
         }
-        if (isWsNamespace(scope, init.name)) {
-          scope.wsNamespaces.set(name, true);
-          continue;
-        }
-        if (isWsConnect(scope, init.name)) {
-          scope.wsConnectNames.set(name, true);
-          continue;
-        }
         if (isGrpcNamespace(scope, init.name)) {
           scope.grpcNamespaces.set(name, true);
           continue;
@@ -82,16 +72,6 @@ export function bindVariableDeclaration(
         const httpMethod = resolveHttpMethodFromMember(init, scope, env);
         if (httpMethod !== null) {
           scope.httpMethods.set(name, httpMethod);
-          continue;
-        }
-        const mObj = init.object as AstNode | undefined;
-        if (
-          mObj?.type === "Identifier" &&
-          typeof mObj.name === "string" &&
-          isWsNamespace(scope, mObj.name) &&
-          getMemberKey(init, scope, env, 0) === "connect"
-        ) {
-          scope.wsConnectNames.set(name, true);
           continue;
         }
       }
@@ -153,28 +133,6 @@ export function bindVariableDeclaration(
             (isConst || !mutated.has(target.name))
           ) {
             scope.httpMethods.set(target.name, key as HttpMethodKind);
-          }
-        }
-        continue;
-      }
-
-      // Destructuring from ws namespace: `const { connect } = ws;`
-      if (
-        init.type === "Identifier" &&
-        typeof init.name === "string" &&
-        isWsNamespace(scope, init.name)
-      ) {
-        for (const prop of (id.properties as AstNode[]) ?? []) {
-          if (prop.type !== "Property") continue;
-          const key = getStaticPropName(prop, scope, env, 0);
-          if (key !== "connect") continue;
-          const target = prop.value as AstNode | undefined;
-          if (
-            target?.type === "Identifier" &&
-            typeof target.name === "string" &&
-            (isConst || !mutated.has(target.name))
-          ) {
-            scope.wsConnectNames.set(target.name, true);
           }
         }
         continue;

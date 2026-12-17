@@ -845,7 +845,7 @@ describe("OAuth device login, credential storage, and logout (packages/cli)", ()
     }
   });
 
-  test("help, README, and package.json reflect OAuth-first CLI v0.2.0", async () => {
+  test("help, README, and package.json reflect OAuth-first CLI v0.3.0", async () => {
     const helpBuf = createIoBuffer();
     expect(await runCli(["--help"], helpBuf.io)).toBe(0);
     expect(helpBuf.getStdout()).toContain("login");
@@ -855,7 +855,7 @@ describe("OAuth device login, credential storage, and logout (packages/cli)", ()
     const pkgJson = JSON.parse(await readFile(join(cliPkgRoot, "package.json"), "utf8")) as {
       version: string;
     };
-    expect(pkgJson.version).toBe("0.2.0");
+    expect(pkgJson.version).toBe("0.3.0");
 
     const readme = await readFile(join(cliPkgRoot, "README.md"), "utf8");
     expect(readme).toContain("havoc login");

@@ -55,7 +55,9 @@ export function readModule(ast: AstNode, env: Record<string, string>) {
                 : imported?.type === "Literal" && typeof imported.value === "string"
                   ? imported.value
                   : "";
-            if (importedName === "connect") {
+            if (importedName === "default") {
+              rootScope.wsNamespaces.set(local.name, true);
+            } else if (importedName === "connect") {
               rootScope.wsConnectNames.set(local.name, true);
             }
           }
@@ -72,6 +74,23 @@ export function readModule(ast: AstNode, env: Record<string, string>) {
                   : "";
             if (importedName === "default") {
               rootScope.grpcNamespaces.set(local.name, true);
+            }
+          }
+        } else if (moduleName === "k6/websockets") {
+          if (spec.type === "ImportDefaultSpecifier" || spec.type === "ImportNamespaceSpecifier") {
+            rootScope.webSocketNamespaces.set(local.name, true);
+          } else if (spec.type === "ImportSpecifier") {
+            const imported = spec.imported as AstNode | undefined;
+            const importedName =
+              imported?.type === "Identifier"
+                ? String(imported.name)
+                : imported?.type === "Literal" && typeof imported.value === "string"
+                  ? imported.value
+                  : "";
+            if (importedName === "default") {
+              rootScope.webSocketNamespaces.set(local.name, true);
+            } else if (importedName === "WebSocket") {
+              rootScope.webSocketConstructors.set(local.name, true);
             }
           }
         }

@@ -7,8 +7,6 @@ import {
   unwrapChain,
   lookupBinding,
   lookupHttpMethod,
-  isWsConnect,
-  isWsNamespace,
   isHttpNamespace,
 } from "./scope.js";
 import {
@@ -20,12 +18,14 @@ import {
 } from "./evaluator.js";
 import { type ScriptModule } from "./module.js";
 import { parseGrpcTarget } from "./grpc-target.js";
-import { normalizeHostname, checkTargetHostnameSsrf } from "./hosts.js";
+import { normalizeHostname, checkTargetHostnameSsrf, hasWildcardRebindSuffix } from "./hosts.js";
+import { socketTargets } from "./ws-targets.js";
 import { walkScript } from "./walk.js";
 
 export interface TargetPreflightError {
   code: "ssrf_blocked_target" | "validation_error";
   message: string;
+  targetHostnames?: string[];
 }
 
 export function readTargets(
@@ -325,10 +325,6 @@ export function readTargets(
         }
         return;
       }
-      if (isWsConnect(scope, callee.name)) {
-        checkCallUrlArg(args, 0, scope);
-        return;
-      }
       if (callee.name === "fetch" && lookupBinding(scope, "fetch") === undefined) {
         checkCallUrlArg(args, 0, scope);
         return;
@@ -370,16 +366,6 @@ export function readTargets(
         return;
       }
 
-      if (isWsNamespace(scope, obj.name)) {
-        const method = getMemberKey(callee, scope, env, 0);
-        if (method === null) {
-          hasUnresolvedDynamicUrl = true;
-        } else if (method === "connect") {
-          checkCallUrlArg(args, 0, scope);
-        }
-        return;
-      }
-
       if (
         (obj.name === "globalThis" || obj.name === "self" || obj.name === "window") &&
         lookupBinding(scope, obj.name) === undefined
@@ -396,21 +382,7 @@ export function readTargets(
     }
   }
 
-  function inspectRequest(n: AstNode, scope: Scope) {
-    if (n.type === "CallExpression") {
-      inspectCallExpression(n, scope);
-    } else if (n.type === "NewExpression") {
-      const callee = unwrapChain(n.callee as AstNode | undefined);
-      if (
-        callee?.type === "Identifier" &&
-        callee.name === "WebSocket" &&
-        lookupBinding(scope, "WebSocket") === undefined
-      ) {
-        checkCallUrlArg((n.arguments as AstNode[]) ?? [], 0, scope);
-      }
-    }
-  }
-
+  const sockets = socketTargets(env, checkUrlExpr);
   // Also check explicit env values that look like URLs for SSRF immediately
   for (const val of Object.values(env)) {
     if (/^(https?|wss?):\/\//i.test(val.trim())) {
@@ -426,9 +398,27 @@ export function readTargets(
     }
   }
 
-  walkScript(script, inspectRequest, () => ssrfError !== null);
+  walkScript(script, sockets.collect, () => false);
+  // Resolve URLs while visiting each call, before later declarations change its scope.
+  walkScript(
+    script,
+    (node, scope) => {
+      if (node.type === "CallExpression") inspectCallExpression(node, scope);
+      if (node.type === "CallExpression" || node.type === "NewExpression")
+        sockets.inspect(node, scope);
+    },
+    () => ssrfError !== null,
+  );
   if (ssrfError) {
     return Result.fail<TargetPreflightError>({ code: "ssrf_blocked_target", message: ssrfError });
+  }
+  const blocked = [...hostSet].find(hasWildcardRebindSuffix);
+  if (blocked) {
+    return Result.fail<TargetPreflightError>({
+      code: "ssrf_blocked_target",
+      message: `Blocked wildcard loopback domain '${blocked}'`,
+      targetHostnames: [...hostSet],
+    });
   }
   if (validationError) {
     return Result.fail<TargetPreflightError>({

@@ -99,4 +99,61 @@ describe("SSRF hardening: reserved IPv6, loopback DNS apexes, and trailing-dot n
       expect(headerOnly.targetHostnames).toEqual(["api.example.com"]);
     }
   });
+
+  test("wildcard rebind SSRF takes precedence over invalid gRPC port, matching private hosts", () => {
+    const cases: Array<[string, string]> = [
+      [
+        "sub.lvh.me WS before invalid gRPC port",
+        `
+          import ws from "k6/ws";
+          import grpc from "k6/net/grpc";
+          const client = new grpc.Client();
+          export default function () {
+            ws.connect("wss://sub.lvh.me/ws", () => {});
+            client.connect("api.example.com:0", { reflect: true });
+          }
+        `,
+      ],
+      [
+        "invalid gRPC port before sub.lvh.me HTTP",
+        `
+          import http from "k6/http";
+          import grpc from "k6/net/grpc";
+          const client = new grpc.Client();
+          export default function () {
+            client.connect("api.example.com:99999", { reflect: true });
+            http.get("https://sub.lvh.me/");
+          }
+        `,
+      ],
+      [
+        "invalid gRPC port before sub.lvh.me gRPC target",
+        `
+          import grpc from "k6/net/grpc";
+          const client = new grpc.Client();
+          export default function () {
+            client.connect("api.example.com:0", { reflect: true });
+            client.connect("sub.lvh.me:443", { reflect: true });
+          }
+        `,
+      ],
+      [
+        "private IP before invalid gRPC port (baseline)",
+        `
+          import ws from "k6/ws";
+          import grpc from "k6/net/grpc";
+          const client = new grpc.Client();
+          export default function () {
+            ws.connect("wss://127.0.0.1/ws", () => {});
+            client.connect("api.example.com:0", { reflect: true });
+          }
+        `,
+      ],
+    ];
+
+    for (const [label, script] of cases) {
+      const res = analyzeK6Script(script);
+      expect(res, label).toMatchObject({ ok: false, code: "ssrf_blocked_target" });
+    }
+  });
 });

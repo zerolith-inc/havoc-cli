@@ -10,6 +10,7 @@ import {
   type RunStreamEvent,
   type TestRunRecord,
   type VerifiedDomain,
+  type WsMetricsSummary,
 } from "@charpy/contracts";
 
 export function createFakeHavocApi(
@@ -19,9 +20,13 @@ export function createFakeHavocApi(
     | "runtime_fail"
     | "unverified_cap_403"
     | "unverified_guard_finish"
-    | "ws_drop_then_poll" = "pass",
+    | "ws_drop_then_poll"
+    | "ws_only"
+    | "ws_mixed"
+    | "ws_then_http" = "pass",
   options?: {
     customMetrics?: Record<string, CustomMetricSummary>;
+    ws?: WsMetricsSummary;
     summaryOverrides?: Partial<RunFinalSummary>;
   },
 ) {
@@ -322,47 +327,242 @@ export function createFakeHavocApi(
         return;
       }
 
-      const tickEvent: RunStreamEvent = {
-        type: "tick",
-        runId: run.id,
-        tick: {
-          seq: 1,
-          elapsedMs: 1_000,
-          activeVus: run.vus,
-          windowReqs: 500,
-          windowErrors: 0,
-          rps: 500,
-          totalReqs: 500,
-          totalErrors: 0,
-          checksPassed: 500,
-          checksFailed: 0,
-          bytesReceived: 50_000,
-          bytesSent: 10_000,
-          latency: { minMs: 2, avgMs: 6, p50Ms: 5, p90Ms: 9, p95Ms: 11, p99Ms: 16, maxMs: 22 },
-          rssKb: 18_000,
-          timestamp: "2026-12-15T00:00:01.000Z",
-        },
+      const zeroLatency = {
+        minMs: 0,
+        avgMs: 0,
+        p50Ms: 0,
+        p90Ms: 0,
+        p95Ms: 0,
+        p99Ms: 0,
+        maxMs: 0,
       };
-      ws.send(JSON.stringify(tickEvent));
+      const httpLatency = {
+        minMs: 2,
+        avgMs: 6,
+        p50Ms: 5,
+        p90Ms: 9,
+        p95Ms: 11,
+        p99Ms: 16,
+        maxMs: 22,
+      };
+
+      if (mode === "ws_only") {
+        for (const [seq, elapsedMs, sessions, msgsSent, msgsReceived] of [
+          [1, 1_000, 4, 12, 10],
+          [2, 2_000, 8, 24, 22],
+        ] as const) {
+          ws.send(
+            JSON.stringify({
+              type: "tick",
+              runId: run.id,
+              tick: {
+                seq,
+                elapsedMs,
+                activeVus: run.vus,
+                windowReqs: 0,
+                windowErrors: 0,
+                rps: 0,
+                totalReqs: 0,
+                totalErrors: 0,
+                checksPassed: sessions,
+                checksFailed: 0,
+                bytesReceived: 1_200,
+                bytesSent: 800,
+                latency: zeroLatency,
+                rssKb: 18_000,
+                timestamp: `2026-12-15T00:00:0${seq}.000Z`,
+                ws: { sessions, msgsSent, msgsReceived },
+              },
+            } satisfies RunStreamEvent),
+          );
+        }
+      } else if (mode === "ws_mixed") {
+        ws.send(
+          JSON.stringify({
+            type: "tick",
+            runId: run.id,
+            tick: {
+              seq: 1,
+              elapsedMs: 1_000,
+              activeVus: run.vus,
+              windowReqs: 250,
+              windowErrors: 0,
+              rps: 250,
+              totalReqs: 250,
+              totalErrors: 0,
+              checksPassed: 250,
+              checksFailed: 0,
+              bytesReceived: 25_000,
+              bytesSent: 5_000,
+              latency: httpLatency,
+              rssKb: 18_000,
+              timestamp: "2026-12-15T00:00:01.000Z",
+            },
+          } satisfies RunStreamEvent),
+        );
+        ws.send(
+          JSON.stringify({
+            type: "tick",
+            runId: run.id,
+            tick: {
+              seq: 2,
+              elapsedMs: 2_000,
+              activeVus: run.vus,
+              windowReqs: 250,
+              windowErrors: 1,
+              rps: 250,
+              totalReqs: 500,
+              totalErrors: 1,
+              checksPassed: 500,
+              checksFailed: 0,
+              bytesReceived: 50_000,
+              bytesSent: 10_000,
+              latency: httpLatency,
+              rssKb: 18_000,
+              timestamp: "2026-12-15T00:00:02.000Z",
+              ws: { sessions: 4, msgsSent: 12, msgsReceived: 10 },
+            },
+          } satisfies RunStreamEvent),
+        );
+      } else if (mode === "ws_then_http") {
+        ws.send(
+          JSON.stringify({
+            type: "tick",
+            runId: run.id,
+            tick: {
+              seq: 1,
+              elapsedMs: 1_000,
+              activeVus: run.vus,
+              windowReqs: 0,
+              windowErrors: 0,
+              rps: 0,
+              totalReqs: 0,
+              totalErrors: 0,
+              checksPassed: 4,
+              checksFailed: 0,
+              bytesReceived: 1_200,
+              bytesSent: 800,
+              latency: zeroLatency,
+              rssKb: 18_000,
+              timestamp: "2026-12-15T00:00:01.000Z",
+              ws: { sessions: 4, msgsSent: 12, msgsReceived: 10 },
+            },
+          } satisfies RunStreamEvent),
+        );
+        ws.send(
+          JSON.stringify({
+            type: "tick",
+            runId: run.id,
+            tick: {
+              seq: 2,
+              elapsedMs: 2_000,
+              activeVus: run.vus,
+              windowReqs: 120,
+              windowErrors: 0,
+              rps: 120,
+              totalReqs: 120,
+              totalErrors: 0,
+              checksPassed: 124,
+              checksFailed: 0,
+              bytesReceived: 20_000,
+              bytesSent: 4_000,
+              latency: httpLatency,
+              rssKb: 18_000,
+              timestamp: "2026-12-15T00:00:02.000Z",
+              ws: { sessions: 6, msgsSent: 18, msgsReceived: 16 },
+            },
+          } satisfies RunStreamEvent),
+        );
+      } else {
+        const tickEvent: RunStreamEvent = {
+          type: "tick",
+          runId: run.id,
+          tick: {
+            seq: 1,
+            elapsedMs: 1_000,
+            activeVus: run.vus,
+            windowReqs: 500,
+            windowErrors: 0,
+            rps: 500,
+            totalReqs: 500,
+            totalErrors: 0,
+            checksPassed: 500,
+            checksFailed: 0,
+            bytesReceived: 50_000,
+            bytesSent: 10_000,
+            latency: httpLatency,
+            rssKb: 18_000,
+            timestamp: "2026-12-15T00:00:01.000Z",
+          },
+        };
+        ws.send(JSON.stringify(tickEvent));
+      }
+
+      const wsSummary =
+        mode === "ws_only"
+          ? {
+              sessions: 8,
+              msgsSent: 24,
+              msgsReceived: 22,
+              connecting: { minMs: 1, avgMs: 2, p50Ms: 2, p90Ms: 3, p95Ms: 4, p99Ms: 5, maxMs: 5 },
+              sessionDuration: {
+                minMs: 10,
+                avgMs: 20,
+                p50Ms: 20,
+                p90Ms: 30,
+                p95Ms: 35,
+                p99Ms: 40,
+                maxMs: 40,
+              },
+            }
+          : mode === "ws_mixed" || mode === "ws_then_http"
+            ? {
+                sessions: mode === "ws_mixed" ? 4 : 6,
+                msgsSent: mode === "ws_mixed" ? 12 : 18,
+                msgsReceived: mode === "ws_mixed" ? 10 : 16,
+                connecting: {
+                  minMs: 1,
+                  avgMs: 2,
+                  p50Ms: 2,
+                  p90Ms: 3,
+                  p95Ms: 4,
+                  p99Ms: 5,
+                  maxMs: 5,
+                },
+                sessionDuration: {
+                  minMs: 10,
+                  avgMs: 20,
+                  p50Ms: 20,
+                  p90Ms: 30,
+                  p95Ms: 35,
+                  p99Ms: 40,
+                  maxMs: 40,
+                },
+              }
+            : undefined;
 
       const summary: RunFinalSummary = {
         vus: run.vus,
-        iterations: 500,
-        httpReqs: 500,
-        httpReqFailed: mode === "runtime_fail" ? 50 : 0,
+        iterations: mode === "ws_only" ? 8 : 500,
+        httpReqs: mode === "ws_only" ? 0 : mode === "ws_then_http" ? 120 : 500,
+        httpReqFailed: mode === "runtime_fail" ? 50 : mode === "ws_mixed" ? 1 : 0,
         transportErrors: 0,
-        checksPassed: 500,
+        checksPassed: mode === "ws_only" ? 8 : 500,
         checksFailed: 0,
         bytesReceived: 50_000,
         bytesSent: 10_000,
-        elapsedMs: 1_000,
-        rps: 500,
-        latency: { minMs: 2, avgMs: 6, p50Ms: 5, p90Ms: 9, p95Ms: 11, p99Ms: 16, maxMs: 22 },
-        thresholdsPassed: mode === "pass",
+        elapsedMs:
+          mode === "ws_only" || mode === "ws_mixed" || mode === "ws_then_http" ? 2_000 : 1_000,
+        rps: mode === "ws_only" ? 0 : mode === "ws_then_http" ? 60 : 500,
+        latency: mode === "ws_only" ? zeroLatency : httpLatency,
+        thresholdsPassed:
+          mode === "pass" || mode === "ws_only" || mode === "ws_mixed" || mode === "ws_then_http",
         thresholdFailures: mode === "threshold_fail" ? ["http_req_duration: p(95)<5"] : [],
         topErrors: [],
         peakRssKb: 18_200,
+        ...(wsSummary ? { ws: wsSummary } : {}),
         ...(options?.customMetrics ? { customMetrics: options.customMetrics } : {}),
+        ...(options?.ws ? { ws: options.ws } : {}),
         ...options?.summaryOverrides,
       };
 

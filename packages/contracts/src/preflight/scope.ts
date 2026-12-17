@@ -52,6 +52,8 @@ export interface Scope {
   wsNamespaces: Map<string, boolean>;
   wsConnectNames: Map<string, boolean>;
   grpcNamespaces: Map<string, boolean>;
+  webSocketNamespaces: Map<string, boolean>;
+  webSocketConstructors: Map<string, boolean>;
 }
 
 export const UNKNOWN_VALUE: StaticValue = { kind: "unknown" };
@@ -67,6 +69,8 @@ export function createScope(parent: Scope | null): Scope {
     wsNamespaces: new Map(),
     wsConnectNames: new Map(),
     grpcNamespaces: new Map(),
+    webSocketNamespaces: new Map(),
+    webSocketConstructors: new Map(),
   };
 }
 
@@ -130,6 +134,26 @@ export function isGrpcNamespace(scope: Scope | null, name: string): boolean {
   return false;
 }
 
+export function isWebSocketNamespace(scope: Scope | null, name: string): boolean {
+  let cur = scope;
+  while (cur) {
+    const found = cur.webSocketNamespaces.get(name);
+    if (found !== undefined) return found;
+    cur = cur.parent;
+  }
+  return false;
+}
+
+export function isWebSocketConstructor(scope: Scope | null, name: string): boolean {
+  let cur = scope;
+  while (cur) {
+    const found = cur.webSocketConstructors.get(name);
+    if (found !== undefined) return found;
+    cur = cur.parent;
+  }
+  return false;
+}
+
 export function shadowIdentifier(scope: Scope, name: string): void {
   scope.bindings.set(name, UNKNOWN_VALUE);
   scope.httpNamespaces.set(name, false);
@@ -137,6 +161,8 @@ export function shadowIdentifier(scope: Scope, name: string): void {
   scope.wsNamespaces.set(name, false);
   scope.wsConnectNames.set(name, false);
   scope.grpcNamespaces.set(name, false);
+  scope.webSocketNamespaces.set(name, false);
+  scope.webSocketConstructors.set(name, false);
 }
 
 function collectPatternIdentifiers(pattern: AstNode | null | undefined, out: Set<string>): void {

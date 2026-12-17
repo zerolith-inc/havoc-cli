@@ -5,6 +5,7 @@ import {
   microUsdToUsdString,
   microUsdToVuh,
   type CustomMetricSummary,
+  type RunTickSnapshot,
   type TestRunRecord,
 } from "@charpy/contracts";
 import { Effect, Schedule } from "effect";
@@ -51,6 +52,35 @@ function pollRunUntilFinished(config: HavocClientConfig, runId: string) {
   );
 }
 
+const HTTP_TICK_HEADER = "  t(s)   VUs      req/s    p50(ms)   p95(ms)   p99(ms)   errors\n";
+const WS_TICK_HEADER = "  t(s)   VUs   sessions      sent      recv\n";
+
+function isWebSocketOnlyTick(tick: RunTickSnapshot): boolean {
+  return (
+    tick.ws !== undefined && tick.totalReqs === 0 && tick.windowReqs === 0 && tick.totalErrors === 0
+  );
+}
+
+function formatTickLine(tick: RunTickSnapshot): string {
+  const sec = (tick.elapsedMs / 1_000).toFixed(0).padStart(6);
+  const vus = String(tick.activeVus).padStart(5);
+  if (isWebSocketOnlyTick(tick) && tick.ws) {
+    const sessions = String(tick.ws.sessions).padStart(10);
+    const sent = String(tick.ws.msgsSent).padStart(9);
+    const recv = String(tick.ws.msgsReceived).padStart(9);
+    return `${sec} ${vus} ${sessions} ${sent} ${recv}\n`;
+  }
+  const rps = tick.rps.toFixed(1).padStart(10);
+  const p50 = tick.latency.p50Ms.toFixed(1).padStart(9);
+  const p95 = tick.latency.p95Ms.toFixed(1).padStart(9);
+  const p99 = tick.latency.p99Ms.toFixed(1).padStart(9);
+  const errs = String(tick.totalErrors).padStart(8);
+  const wsSuffix = tick.ws
+    ? `  ws: ${tick.ws.sessions} sessions, ${tick.ws.msgsSent} sent, ${tick.ws.msgsReceived} recv`
+    : "";
+  return `${sec} ${vus} ${rps} ${p50} ${p95} ${p99} ${errs}${wsSuffix}\n`;
+}
+
 function watchRun(
   config: HavocClientConfig,
   started: TestRunRecord,
@@ -59,17 +89,15 @@ function watchRun(
 ) {
   const poll = pollRunUntilFinished(config, started.id);
   if (!flags.watch) return poll;
+  let activeHeader: "none" | "http" | "ws" = "none";
   return streamRunUntilFinished(config, started.streamWsUrl, (ev) => {
     if (ev.type === "tick" && !flags.json) {
-      const t = ev.tick;
-      const sec = (t.elapsedMs / 1_000).toFixed(0).padStart(6);
-      const vus = String(t.activeVus).padStart(5);
-      const rps = t.rps.toFixed(1).padStart(10);
-      const p50 = t.latency.p50Ms.toFixed(1).padStart(9);
-      const p95 = t.latency.p95Ms.toFixed(1).padStart(9);
-      const p99 = t.latency.p99Ms.toFixed(1).padStart(9);
-      const errs = String(t.totalErrors).padStart(8);
-      io.stdout(`${sec} ${vus} ${rps} ${p50} ${p95} ${p99} ${errs}\n`);
+      const nextHeader = isWebSocketOnlyTick(ev.tick) ? "ws" : "http";
+      if (activeHeader !== nextHeader) {
+        io.stdout(nextHeader === "ws" ? WS_TICK_HEADER : HTTP_TICK_HEADER);
+        activeHeader = nextHeader;
+      }
+      io.stdout(formatTickLine(ev.tick));
     }
   }).pipe(Effect.catch(() => poll));
 }
@@ -113,7 +141,6 @@ export function startRun(
       io.stdout(
         `Run ${started.id} started (${started.vus} VUs, ${started.maxDurationSec}s max, region ${started.region})\n`,
       );
-      io.stdout("  t(s)   VUs      req/s    p50(ms)   p95(ms)   p99(ms)   errors\n");
     }
 
     const finalRun = yield* watchRun(config, started, flags, io);
@@ -138,6 +165,11 @@ export function startRun(
                         ? `, p50=${finalRun.summary.grpcLatency.p50Ms.toFixed(1)}ms p95=${finalRun.summary.grpcLatency.p95Ms.toFixed(1)}ms p99=${finalRun.summary.grpcLatency.p99Ms.toFixed(1)}ms`
                         : ""
                     })`,
+                  ]
+                : []),
+              ...(finalRun.summary.ws
+                ? [
+                    `WebSocket: ${finalRun.summary.ws.sessions} sessions (${finalRun.summary.ws.msgsSent} sent, ${finalRun.summary.ws.msgsReceived} recv, connect p95=${finalRun.summary.ws.connecting.p95Ms.toFixed(1)}ms)`,
                   ]
                 : []),
               `Latency:  p50=${finalRun.summary.latency.p50Ms.toFixed(1)}ms p95=${finalRun.summary.latency.p95Ms.toFixed(1)}ms p99=${finalRun.summary.latency.p99Ms.toFixed(1)}ms`,

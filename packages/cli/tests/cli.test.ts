@@ -582,6 +582,323 @@ export default function () {}
     }
   });
 
+  test("havoc check and run support combined WebSocket and custom k6/metrics output", async () => {
+    const scriptPath = join(tempDir, "ws-and-metrics.ts");
+    await writeFile(
+      scriptPath,
+      `
+      import ws from "k6/ws";
+      import { WebSocket } from "k6/websockets";
+      import { Counter, Trend } from "k6/metrics";
+      const echoes = new Counter("ws_echoes");
+      const rtt = new Trend("ws_rtt_ms", true);
+      export const options = {
+        vus: 2,
+        iterations: 4,
+        thresholds: {
+          ws_sessions: ["count>=4"],
+          ws_echoes: ["count>=4"],
+        },
+      };
+      export default function () {
+        ws.connect("wss://ws.example.com/chat", (s) => { s.on("open", () => { echoes.add(1); s.close(); }); });
+        new WebSocket("wss://ws.example.com/events");
+        rtt.add(5);
+      }
+      `,
+      "utf8",
+    );
+
+    const checkBuf = createIoBuffer();
+    expect(await runCli(["check", scriptPath, "--json"], checkBuf.io)).toBe(0);
+    expect(JSON.parse(checkBuf.getStdout())).toMatchObject({
+      ok: true,
+      targetHostnames: ["ws.example.com"],
+    });
+
+    const wsSummary = {
+      sessions: 8,
+      msgsSent: 16,
+      msgsReceived: 16,
+      connecting: { minMs: 1, avgMs: 2, p50Ms: 2, p90Ms: 3, p95Ms: 3.5, p99Ms: 4, maxMs: 5 },
+      sessionDuration: {
+        minMs: 10,
+        avgMs: 20,
+        p50Ms: 18,
+        p90Ms: 30,
+        p95Ms: 35,
+        p99Ms: 40,
+        maxMs: 45,
+      },
+    };
+    const customMetrics = {
+      ws_echoes: { type: "counter" as const, count: 16, rate: 16 },
+      ws_rtt_ms: {
+        type: "trend" as const,
+        count: 16,
+        min: 1,
+        avg: 4,
+        med: 4,
+        p90: 6,
+        p95: 7.5,
+        p99: 8,
+        max: 9,
+        isTime: true,
+      },
+    };
+
+    const fake = createFakeHavocApi("pass", { ws: wsSummary, customMetrics });
+    const apiUrl = await fake.start();
+    try {
+      const textBuf = createIoBuffer();
+      expect(
+        await runCli(
+          ["run", scriptPath, "--api-url", apiUrl, "--api-key", "chp_live_ws_metrics"],
+          textBuf.io,
+        ),
+      ).toBe(0);
+      const out = textBuf.getStdout();
+      expect(out).toContain("WebSocket: 8 sessions (16 sent, 16 recv, connect p95=3.5ms)");
+      expect(out).toContain("ws_echoes");
+      expect(out).toContain("ws_rtt_ms");
+
+      const jsonBuf = createIoBuffer();
+      expect(
+        await runCli(
+          ["run", scriptPath, "--api-url", apiUrl, "--api-key", "chp_live_ws_metrics", "--json"],
+          jsonBuf.io,
+        ),
+      ).toBe(0);
+      const parsed = JSON.parse(jsonBuf.getStdout()) as TestRunRecord;
+      expect(parsed.summary?.ws).toEqual(wsSummary);
+      expect(parsed.summary?.customMetrics).toEqual(customMetrics);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  test("havoc check and run report mixed HTTP, gRPC, WebSocket, and custom k6/metrics together", async () => {
+    const scriptPath = join(tempDir, "mixed-all.ts");
+    await writeFile(
+      scriptPath,
+      `
+      import http from "k6/http";
+      import ws from "k6/ws";
+      import { WebSocket } from "k6/websockets";
+      import grpc from "k6/net/grpc";
+      import { Counter } from "k6/metrics";
+      const mixedOps = new Counter("mixed_ops");
+      const client = new grpc.Client();
+      export const options = { vus: 2, iterations: 4 };
+      export default function () {
+        http.get("https://api.example.com/ok");
+        ws.connect("wss://ws.example.com/chat", () => {});
+        new WebSocket("wss://events.example.com/stream");
+        client.connect("grpc.example.com:443", { reflect: true });
+        mixedOps.add(1);
+      }
+      `,
+      "utf8",
+    );
+
+    const checkBuf = createIoBuffer();
+    expect(await runCli(["check", scriptPath, "--json"], checkBuf.io)).toBe(0);
+    expect(JSON.parse(checkBuf.getStdout())).toMatchObject({
+      ok: true,
+      targetHostnames: [
+        "api.example.com",
+        "events.example.com",
+        "grpc.example.com",
+        "ws.example.com",
+      ],
+    });
+
+    const grpcLatency = {
+      minMs: 1,
+      avgMs: 2.5,
+      p50Ms: 2.2,
+      p90Ms: 4,
+      p95Ms: 4.6,
+      p99Ms: 6.1,
+      maxMs: 7,
+    };
+    const wsSummary = {
+      sessions: 8,
+      msgsSent: 16,
+      msgsReceived: 16,
+      connecting: { minMs: 1, avgMs: 2, p50Ms: 2, p90Ms: 3, p95Ms: 3.5, p99Ms: 4, maxMs: 5 },
+      sessionDuration: {
+        minMs: 10,
+        avgMs: 20,
+        p50Ms: 18,
+        p90Ms: 30,
+        p95Ms: 35,
+        p99Ms: 40,
+        maxMs: 45,
+      },
+    };
+    const customMetrics = {
+      mixed_ops: { type: "counter" as const, count: 40, rate: 40 },
+    };
+
+    const fake = createFakeHavocApi("pass", {
+      ws: wsSummary,
+      customMetrics,
+      summaryOverrides: {
+        httpReqs: 10,
+        httpReqFailed: 1,
+        grpcReqs: 20,
+        grpcReqFailed: 2,
+        grpcLatency,
+        rps: 30,
+      },
+    });
+    const apiUrl = await fake.start();
+    try {
+      const textBuf = createIoBuffer();
+      expect(
+        await runCli(
+          ["run", scriptPath, "--api-url", apiUrl, "--api-key", "chp_live_mixed_all"],
+          textBuf.io,
+        ),
+      ).toBe(0);
+      const out = textBuf.getStdout();
+      expect(out).toContain("Requests: 30 total (30.0 req/s, 3 failed)");
+      expect(out).toContain("gRPC:     20 total (2 failed, p50=2.2ms p95=4.6ms p99=6.1ms)");
+      expect(out).toContain("WebSocket: 8 sessions (16 sent, 16 recv, connect p95=3.5ms)");
+      expect(out).toContain("mixed_ops: count=40");
+
+      const jsonBuf = createIoBuffer();
+      expect(
+        await runCli(
+          ["run", scriptPath, "--api-url", apiUrl, "--api-key", "chp_live_mixed_all", "--json"],
+          jsonBuf.io,
+        ),
+      ).toBe(0);
+      const parsed = JSON.parse(jsonBuf.getStdout()) as TestRunRecord;
+      expect(parsed.summary).toMatchObject({
+        httpReqs: 10,
+        httpReqFailed: 1,
+        grpcReqs: 20,
+        grpcReqFailed: 2,
+        grpcLatency,
+        ws: wsSummary,
+        customMetrics,
+      });
+    } finally {
+      await fake.close();
+    }
+  });
+  test("havoc run renders live WebSocket progress for WS-only, mixed HTTP+WS, and transitioning runs", async () => {
+    const wsScript = join(tempDir, "ws.ts");
+    await writeFile(
+      wsScript,
+      `import ws from "k6/ws"; export default function () { ws.connect("wss://ws.example.com/chat", () => {}); }`,
+      "utf8",
+    );
+    const apiKey = "chp_live_testkey1234567890";
+
+    const wsOnlyApi = createFakeHavocApi("ws_only");
+    const wsOnlyUrl = await wsOnlyApi.start();
+    try {
+      const buf = createIoBuffer();
+      const code = await runCli(
+        [
+          "run",
+          wsScript,
+          "--vus",
+          "4",
+          "--duration",
+          "2s",
+          "--api-url",
+          wsOnlyUrl,
+          "--api-key",
+          apiKey,
+        ],
+        buf.io,
+      );
+      expect(code).toBe(0);
+      const out = buf.getStdout();
+      expect(out).toContain("  t(s)   VUs   sessions      sent      recv\n");
+      expect(out).toContain("     1     4          4        12        10\n");
+      expect(out).toContain("     2     4          8        24        22\n");
+      expect(out).not.toContain("  t(s)   VUs      req/s");
+
+      const jsonBuf = createIoBuffer();
+      expect(
+        await runCli(
+          ["run", wsScript, "--json", "--api-url", wsOnlyUrl, "--api-key", apiKey],
+          jsonBuf.io,
+        ),
+      ).toBe(0);
+      const record = JSON.parse(jsonBuf.getStdout()) as TestRunRecord;
+      expect(record.summary?.ws?.sessions).toBe(8);
+    } finally {
+      await wsOnlyApi.close();
+    }
+
+    const mixedApi = createFakeHavocApi("ws_mixed");
+    const mixedUrl = await mixedApi.start();
+    try {
+      const buf = createIoBuffer();
+      const code = await runCli(
+        [
+          "run",
+          wsScript,
+          "--vus",
+          "10",
+          "--duration",
+          "2s",
+          "--api-url",
+          mixedUrl,
+          "--api-key",
+          apiKey,
+        ],
+        buf.io,
+      );
+      expect(code).toBe(0);
+      const out = buf.getStdout();
+      expect(out).toContain("  t(s)   VUs      req/s    p50(ms)   p95(ms)   p99(ms)   errors\n");
+      expect(out).toContain("     1    10      250.0       5.0      11.0      16.0        0\n");
+      expect(out).toContain(
+        "     2    10      250.0       5.0      11.0      16.0        1  ws: 4 sessions, 12 sent, 10 recv\n",
+      );
+    } finally {
+      await mixedApi.close();
+    }
+
+    const transitionApi = createFakeHavocApi("ws_then_http");
+    const transitionUrl = await transitionApi.start();
+    try {
+      const buf = createIoBuffer();
+      const code = await runCli(
+        [
+          "run",
+          wsScript,
+          "--vus",
+          "6",
+          "--duration",
+          "2s",
+          "--api-url",
+          transitionUrl,
+          "--api-key",
+          apiKey,
+        ],
+        buf.io,
+      );
+      expect(code).toBe(0);
+      const out = buf.getStdout();
+      expect(out).toContain("  t(s)   VUs   sessions      sent      recv\n");
+      expect(out).toContain("     1     6          4        12        10\n");
+      expect(out).toContain("  t(s)   VUs      req/s    p50(ms)   p95(ms)   p99(ms)   errors\n");
+      expect(out).toContain(
+        "     2     6      120.0       5.0      11.0      16.0        0  ws: 6 sessions, 18 sent, 16 recv\n",
+      );
+    } finally {
+      await transitionApi.close();
+    }
+  });
+
   test("havoc check rejects statically clear abortOnFail:true and tagged thresholds while preserving valid builtins", async () => {
     const abortPath = join(tempDir, "abort-on-fail.js");
     await writeFile(

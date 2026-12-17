@@ -88,6 +88,23 @@ export const LatencyPercentilesSchema = z.object({
 });
 export type LatencyPercentiles = z.infer<typeof LatencyPercentilesSchema>;
 
+export const WsTickSnapshotSchema = z.object({
+  sessions: z.number().int().nonnegative(),
+  msgsSent: z.number().int().nonnegative(),
+  msgsReceived: z.number().int().nonnegative(),
+});
+export type WsTickSnapshot = z.infer<typeof WsTickSnapshotSchema>;
+
+export const WsMetricsSummarySchema = z.object({
+  sessions: z.number().int().nonnegative(),
+  msgsSent: z.number().int().nonnegative(),
+  msgsReceived: z.number().int().nonnegative(),
+  connecting: LatencyPercentilesSchema,
+  sessionDuration: LatencyPercentilesSchema,
+  ping: LatencyPercentilesSchema.optional(),
+});
+export type WsMetricsSummary = z.infer<typeof WsMetricsSummarySchema>;
+
 export const RunTickSnapshotSchema = z.object({
   seq: z.number().int().nonnegative(),
   elapsedMs: z.number().int().nonnegative(),
@@ -104,6 +121,7 @@ export const RunTickSnapshotSchema = z.object({
   latency: LatencyPercentilesSchema,
   rssKb: z.number().int().nonnegative(),
   timestamp: z.string(),
+  ws: WsTickSnapshotSchema.optional(),
 });
 export type RunTickSnapshot = z.infer<typeof RunTickSnapshotSchema>;
 
@@ -129,5 +147,6 @@ export const RunFinalSummarySchema = z.object({
   peakRssKb: z.number().int().nonnegative(),
   kneeDiagnosis: z.string().optional(),
   customMetrics: CustomMetricsRecordSchema.optional(),
+  ws: WsMetricsSummarySchema.optional(),
 });
 export type RunFinalSummary = z.infer<typeof RunFinalSummarySchema>;
