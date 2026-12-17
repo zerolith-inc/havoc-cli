@@ -62,3 +62,14 @@ export const ListApiKeysResponseSchema = z.object({
   keys: z.array(ApiKeySummarySchema),
 });
 export type ListApiKeysResponse = z.infer<typeof ListApiKeysResponseSchema>;
+
+export const OrganizationNameSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+});
+
+export const SettingsResponseSchema = z.object({
+  organizations: z.array(MeResponseSchema.shape.org.pick({ id: true, name: true, role: true })),
+  defaultOrgId: z.string(),
+  providers: z.array(z.string()),
+});
+export type SettingsResponse = z.infer<typeof SettingsResponseSchema>;
