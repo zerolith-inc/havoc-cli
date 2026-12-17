@@ -105,6 +105,13 @@ export const WsMetricsSummarySchema = z.object({
 });
 export type WsMetricsSummary = z.infer<typeof WsMetricsSummarySchema>;
 
+export const GrpcStreamsSummarySchema = z.object({
+  streams: z.number().int().nonnegative(),
+  msgsSent: z.number().int().nonnegative(),
+  msgsReceived: z.number().int().nonnegative(),
+});
+export type GrpcStreamsSummary = z.infer<typeof GrpcStreamsSummarySchema>;
+
 export const RunTickSnapshotSchema = z.object({
   seq: z.number().int().nonnegative(),
   elapsedMs: z.number().int().nonnegative(),
@@ -133,6 +140,7 @@ export const RunFinalSummarySchema = z.object({
   grpcReqs: z.number().int().nonnegative().optional(),
   grpcReqFailed: z.number().int().nonnegative().optional(),
   grpcLatency: LatencyPercentilesSchema.optional(),
+  grpcStreams: GrpcStreamsSummarySchema.optional(),
   transportErrors: z.number().int().nonnegative(),
   checksPassed: z.number().int().nonnegative(),
   checksFailed: z.number().int().nonnegative(),

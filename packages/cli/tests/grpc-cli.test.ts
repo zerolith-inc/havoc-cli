@@ -397,6 +397,7 @@ describe("havoc CLI gRPC check and local .proto bundling", () => {
       const stdout = textOut.getStdout();
       expect(stdout).toContain("Requests: 40 total (40.0 req/s, 3 failed)");
       expect(stdout).toContain("gRPC:     40 total (3 failed, p50=1.8ms p95=4.5ms p99=7.2ms)");
+      expect(stdout).not.toContain("gRPC Streams:");
 
       const jsonOut = createIoBuffer();
       const jsonCode = await runCli(
@@ -408,8 +409,77 @@ describe("havoc CLI gRPC check and local .proto bundling", () => {
       expect(parsed.summary.grpcReqs).toBe(40);
       expect(parsed.summary.grpcReqFailed).toBe(3);
       expect(parsed.summary.grpcLatency).toEqual(grpcLatency);
+      expect("grpcStreams" in parsed.summary).toBe(false);
     } finally {
       await api.close();
+    }
+
+    const grpcStreams = { streams: 12, msgsSent: 36, msgsReceived: 48 };
+    const streamApi = createFakeHavocApi("pass", {
+      summaryOverrides: {
+        httpReqs: 0,
+        httpReqFailed: 0,
+        grpcReqs: 12,
+        grpcReqFailed: 1,
+        grpcLatency,
+        grpcStreams,
+        rps: 12,
+        latency: grpcLatency,
+      },
+    });
+    const streamApiUrl = await streamApi.start();
+    try {
+      const textOut = createIoBuffer();
+      const textCode = await runCli(
+        ["run", scriptPath, "--api-url", streamApiUrl, "--api-key", "chp_live_testkey123456"],
+        textOut.io,
+      );
+      expect(textCode).toBe(0);
+      const stdout = textOut.getStdout();
+      expect(stdout).toContain("gRPC:     12 total (1 failed, p50=1.8ms p95=4.5ms p99=7.2ms)");
+      expect(stdout).toContain("gRPC Streams: 12 streams (36 sent, 48 recv)");
+
+      const jsonOut = createIoBuffer();
+      const jsonCode = await runCli(
+        [
+          "run",
+          scriptPath,
+          "--api-url",
+          streamApiUrl,
+          "--api-key",
+          "chp_live_testkey123456",
+          "--json",
+        ],
+        jsonOut.io,
+      );
+      expect(jsonCode).toBe(0);
+      const parsed = JSON.parse(jsonOut.getStdout());
+      expect(parsed.summary.grpcStreams).toEqual(grpcStreams);
+    } finally {
+      await streamApi.close();
+    }
+
+    const streamOnlyApi = createFakeHavocApi("pass", {
+      summaryOverrides: {
+        httpReqs: 0,
+        httpReqFailed: 0,
+        grpcStreams: { streams: 3, msgsSent: 6, msgsReceived: 0 },
+        rps: 0,
+      },
+    });
+    const streamOnlyApiUrl = await streamOnlyApi.start();
+    try {
+      const textOut = createIoBuffer();
+      const textCode = await runCli(
+        ["run", scriptPath, "--api-url", streamOnlyApiUrl, "--api-key", "chp_live_testkey123456"],
+        textOut.io,
+      );
+      expect(textCode).toBe(0);
+      const stdout = textOut.getStdout();
+      expect(stdout).not.toContain("gRPC:     ");
+      expect(stdout).toContain("gRPC Streams: 3 streams (6 sent, 0 recv)");
+    } finally {
+      await streamOnlyApi.close();
     }
   });
 
@@ -612,17 +682,62 @@ describe("havoc CLI gRPC check and local .proto bundling", () => {
         expectedCode: "validation_error",
       },
       {
-        name: "unsupported-stream.js",
+        name: "supported-stream-default.js",
         source: `
           import grpc from "k6/net/grpc";
           const client = new grpc.Client();
           export default function () {
-            client.connect("api.example.com:443", { reflect: true });
-            new grpc.Stream(client, "demo.Echo/Chat");
+            client.connect("api.verified.example.com:443", { reflect: true });
+            const stream = new grpc.Stream(client, "demo.Echo/Chat");
+            stream.write({ body: "hi" });
+            stream.end();
+          }
+        `,
+        expectedExit: 0,
+      },
+      {
+        name: "supported-stream-named-alias.js",
+        source: `
+          import * as grpcNs from "k6/net/grpc";
+          import { Client, Stream as GrpcStream } from "k6/net/grpc";
+          const { Stream } = grpcNs;
+          const S = grpcNs.Stream;
+          const client = new Client();
+          export default function () {
+            client.connect("api.verified.example.com:443", { reflect: true });
+            new GrpcStream(client, "demo.Echo/Upload").end();
+            new Stream(client, "demo.Echo/Feed").end();
+            new S(client, "demo.Echo/Chat").end();
+          }
+        `,
+        expectedExit: 0,
+      },
+      {
+        name: "stream-ssrf-blocked.js",
+        source: `
+          import { Client, Stream } from "k6/net/grpc";
+          const client = new Client();
+          export default function () {
+            client.connect("127.0.0.1:50051", { plaintext: true, reflect: true });
+            new Stream(client, "demo.Echo/Chat").end();
           }
         `,
         expectedExit: 1,
-        expectedCode: "validation_error",
+        expectedCode: "ssrf_blocked_target",
+      },
+      {
+        name: "stream-dynamic-target-cap.js",
+        source: `
+          import { Client, Stream } from "k6/net/grpc";
+          const client = new Client();
+          export const options = { vus: 50, duration: "10s" };
+          export default function () {
+            client.connect(__ENV.UNKNOWN_GRPC_TARGET, { reflect: true });
+            new Stream(client, "demo.Echo/Chat").end();
+          }
+        `,
+        expectedExit: 108,
+        expectedCode: "unverified_domain_cap_exceeded",
       },
       {
         name: "unsupported-healthcheck.js",
@@ -665,6 +780,61 @@ describe("havoc CLI gRPC check and local .proto bundling", () => {
         expect(report.ok, c.name).toBe(false);
         expect(report.code, c.name).toBe(c.expectedCode);
       }
+    }
+  });
+
+  test("havoc check and run accept grpc.Stream with bundled local .proto files", async () => {
+    await mkdir(join(tempDir, "defs"), { recursive: true });
+    await writeFile(
+      join(tempDir, "defs/chat.proto"),
+      `syntax = "proto3";\npackage demo;\nmessage ChatMsg { string body = 1; }\nservice Echo { rpc Chat(stream ChatMsg) returns (stream ChatMsg); }\n`,
+      "utf8",
+    );
+
+    const streamScript = join(tempDir, "stream-proto.ts");
+    await writeFile(
+      streamScript,
+      `
+      import { Client, Stream } from "k6/net/grpc";
+      const client = new Client();
+      client.load(["defs"], "chat.proto");
+      export const options = { vus: 5, duration: "10s" };
+      export default function () {
+        client.connect("grpc.example.com:443");
+        const stream = new Stream(client, "demo.Echo/Chat");
+        stream.on("data", () => {});
+        stream.on("end", () => {
+          client.close();
+        });
+        stream.write({ body: "hello" });
+        stream.end();
+      }
+      `,
+      "utf8",
+    );
+
+    const outCheck = createIoBuffer();
+    expect(await runCli(["check", streamScript, "--json"], outCheck.io)).toBe(0);
+    const report = JSON.parse(outCheck.getStdout());
+    expect(report.ok).toBe(true);
+    expect(report.targetHostnames).toEqual(["grpc.example.com"]);
+
+    const api = createFakeHavocApi("pass");
+    const apiUrl = await api.start();
+    try {
+      const outRun = createIoBuffer();
+      const code = await runCli(
+        ["run", streamScript, "--api-url", apiUrl, "--api-key", "chp_live_testkey123456", "--json"],
+        outRun.io,
+      );
+      expect(code).toBe(0);
+      expect(api.getLastRunRequest()?.protoFiles).toMatchObject({
+        "defs/chat.proto": expect.stringContaining(
+          "rpc Chat(stream ChatMsg) returns (stream ChatMsg)",
+        ),
+      });
+    } finally {
+      await api.close();
     }
   });
 });

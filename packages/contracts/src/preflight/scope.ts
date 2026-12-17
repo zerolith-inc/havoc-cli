@@ -51,7 +51,6 @@ export interface Scope {
   httpMethods: Map<string, HttpMethodKind | null>;
   wsNamespaces: Map<string, boolean>;
   wsConnectNames: Map<string, boolean>;
-  grpcNamespaces: Map<string, boolean>;
   webSocketNamespaces: Map<string, boolean>;
   webSocketConstructors: Map<string, boolean>;
 }
@@ -68,7 +67,6 @@ export function createScope(parent: Scope | null): Scope {
     httpMethods: new Map(),
     wsNamespaces: new Map(),
     wsConnectNames: new Map(),
-    grpcNamespaces: new Map(),
     webSocketNamespaces: new Map(),
     webSocketConstructors: new Map(),
   };
@@ -124,16 +122,6 @@ export function isWsConnect(scope: Scope | null, name: string): boolean {
   return false;
 }
 
-export function isGrpcNamespace(scope: Scope | null, name: string): boolean {
-  let cur = scope;
-  while (cur) {
-    const found = cur.grpcNamespaces.get(name);
-    if (found !== undefined) return found;
-    cur = cur.parent;
-  }
-  return false;
-}
-
 export function isWebSocketNamespace(scope: Scope | null, name: string): boolean {
   let cur = scope;
   while (cur) {
@@ -160,7 +148,6 @@ export function shadowIdentifier(scope: Scope, name: string): void {
   scope.httpMethods.set(name, null);
   scope.wsNamespaces.set(name, false);
   scope.wsConnectNames.set(name, false);
-  scope.grpcNamespaces.set(name, false);
   scope.webSocketNamespaces.set(name, false);
   scope.webSocketConstructors.set(name, false);
 }

@@ -58,12 +58,12 @@ export async function runLocalStdioMcpProxy(params: {
 
   const remoteClient = new Client({
     name: "havoc-cli-mcp-proxy",
-    version: "0.3.0",
+    version: "0.4.0",
   });
   await remoteClient.connect(remoteTransport);
 
   const stdioServer = new Server(
-    { name: "havoc", version: "0.3.0" },
+    { name: "havoc", version: "0.4.0" },
     { capabilities: { tools: {} } },
   );
 

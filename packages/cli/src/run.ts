@@ -167,6 +167,11 @@ export function startRun(
                     })`,
                   ]
                 : []),
+              ...(finalRun.summary.grpcStreams
+                ? [
+                    `gRPC Streams: ${finalRun.summary.grpcStreams.streams} streams (${finalRun.summary.grpcStreams.msgsSent} sent, ${finalRun.summary.grpcStreams.msgsReceived} recv)`,
+                  ]
+                : []),
               ...(finalRun.summary.ws
                 ? [
                     `WebSocket: ${finalRun.summary.ws.sessions} sessions (${finalRun.summary.ws.msgsSent} sent, ${finalRun.summary.ws.msgsReceived} recv, connect p95=${finalRun.summary.ws.connecting.p95Ms.toFixed(1)}ms)`,

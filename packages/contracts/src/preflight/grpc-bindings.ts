@@ -37,12 +37,20 @@ type ObjKey = string; // "obj:<id>" | "arr:<id>" | "cls_inst:<id>" | "cls_stat:<
 type GrpcKind =
   | "ns"
   | "ctor"
+  | "stream_ctor"
   | "client"
   | "method:connect"
   | "method:invoke"
   | "method:asyncInvoke"
   | "method:close"
   | "method:load";
+
+function hasEscapableGrpcKind(grpc: ReadonlySet<GrpcKind>): boolean {
+  for (const k of grpc) {
+    if (k !== "stream_ctor") return true;
+  }
+  return false;
+}
 
 interface SlotVal {
   grpc: Set<GrpcKind>;
@@ -383,6 +391,7 @@ export function analyzeGrpcBindings(
               const imp = getImportedName(spec);
               if (imp === "default") getSymSlot(sym).grpc.add("ns");
               else if (imp === "Client") getSymSlot(sym).grpc.add("ctor");
+              else if (imp === "Stream") getSymSlot(sym).grpc.add("stream_ctor");
               else getSymSlot(sym).hasNonGrpc = true;
             }
           } else if (modName === "k6/http" || modName === "k6/ws") {
@@ -1286,8 +1295,9 @@ export function analyzeGrpcBindings(
       case "member": {
         const baseVal = evalSource(src.base);
         const out = emptySlot();
-        if (baseVal.grpc.has("ns") && src.prop === "Client") {
-          out.grpc.add("ctor");
+        if (baseVal.grpc.has("ns")) {
+          if (src.prop === "Client") out.grpc.add("ctor");
+          else if (src.prop === "Stream") out.grpc.add("stream_ctor");
         }
         if (baseVal.grpc.has("client") && GRPC_CLIENT_METHODS.has(src.prop)) {
           out.grpc.add(`method:${src.prop}` as GrpcKind);
@@ -1573,7 +1583,7 @@ export function analyzeGrpcBindings(
 
   // --- Pass 4: Escape detection ---
   function containsGrpcDeep(val: SlotVal): boolean {
-    if (val.grpc.size > 0) return true;
+    if (hasEscapableGrpcKind(val.grpc)) return true;
     const visitedObjs = new Set<ObjKey>();
     const visitedFns = new Set<FnId>();
     const queueObjs = [...val.objs];
@@ -1586,14 +1596,14 @@ export function analyzeGrpcBindings(
         visitedObjs.add(obj);
         const elem = arrElemSlots.get(obj);
         if (elem) {
-          if (elem.grpc.size > 0) return true;
+          if (hasEscapableGrpcKind(elem.grpc)) return true;
           for (const o of elem.objs) if (!visitedObjs.has(o)) queueObjs.push(o);
           for (const f of elem.fns) if (!visitedFns.has(f)) queueFns.push(f);
         }
         const prefix = `${obj}\0`;
         for (const [k, v] of propSlots) {
           if (!k.startsWith(prefix)) continue;
-          if (v.grpc.size > 0) return true;
+          if (hasEscapableGrpcKind(v.grpc)) return true;
           for (const o of v.objs) if (!visitedObjs.has(o)) queueObjs.push(o);
           for (const f of v.fns) if (!visitedFns.has(f)) queueFns.push(f);
         }
@@ -1605,7 +1615,7 @@ export function analyzeGrpcBindings(
         visitedFns.add(fn);
         const ret = fnRetSlots.get(fn);
         if (ret) {
-          if (ret.grpc.size > 0) return true;
+          if (hasEscapableGrpcKind(ret.grpc)) return true;
           for (const o of ret.objs) if (!visitedObjs.has(o)) queueObjs.push(o);
           for (const f of ret.fns) if (!visitedFns.has(f)) queueFns.push(f);
         }
@@ -1662,12 +1672,18 @@ export function analyzeGrpcBindings(
       if (call.args.length === 0) continue;
       if (!call.args.some((arg) => containsGrpcDeep(evalSource(arg)))) continue;
       const cVal = evalSource(call.calleeExpr);
+      const isPureStreamCtor =
+        cVal.grpc.has("stream_ctor") && !slotHasNonGrpc(cVal) && !hasEscapableGrpcKind(cVal.grpc);
+      const streamArgsSafe =
+        isPureStreamCtor && !call.args.slice(1).some((arg) => containsGrpcDeep(evalSource(arg)));
       if (call.isNew) {
-        if (cVal.grpc.has("ctor") || cVal.classes.size > 0) continue;
+        if (cVal.grpc.has("ctor") || cVal.classes.size > 0 || streamArgsSafe) continue;
         grpcEscaped = true;
         break;
       }
-      if (cVal.fns.size > 0 || isBenignCallee(call.callNode, call.calleeNode)) continue;
+      if (cVal.fns.size > 0 || isBenignCallee(call.callNode, call.calleeNode) || streamArgsSafe) {
+        continue;
+      }
       if (
         call.calleeNode.type === "MemberExpression" &&
         ["push", "unshift", "forEach", "map"].includes(

@@ -144,6 +144,11 @@ describe("mixed HTTP, WebSocket, gRPC, and custom metrics preflight and schema c
         p99Ms: 5.5,
         maxMs: 6.8,
       },
+      grpcStreams: {
+        streams: 10,
+        msgsSent: 30,
+        msgsReceived: 45,
+      },
       transportErrors: 0,
       checksPassed: 60,
       checksFailed: 0,

@@ -61,21 +61,6 @@ export function readModule(ast: AstNode, env: Record<string, string>) {
               rootScope.wsConnectNames.set(local.name, true);
             }
           }
-        } else if (moduleName === "k6/net/grpc") {
-          if (spec.type === "ImportDefaultSpecifier" || spec.type === "ImportNamespaceSpecifier") {
-            rootScope.grpcNamespaces.set(local.name, true);
-          } else if (spec.type === "ImportSpecifier") {
-            const imported = spec.imported as AstNode | undefined;
-            const importedName =
-              imported?.type === "Identifier"
-                ? String(imported.name)
-                : imported?.type === "Literal" && typeof imported.value === "string"
-                  ? imported.value
-                  : "";
-            if (importedName === "default") {
-              rootScope.grpcNamespaces.set(local.name, true);
-            }
-          }
         } else if (moduleName === "k6/websockets") {
           if (spec.type === "ImportDefaultSpecifier" || spec.type === "ImportNamespaceSpecifier") {
             rootScope.webSocketNamespaces.set(local.name, true);

@@ -8,7 +8,6 @@ import {
   shadowIdentifier,
   shadowPattern,
   isHttpNamespace,
-  isGrpcNamespace,
   unwrapChain,
 } from "./scope.js";
 import {
@@ -60,10 +59,6 @@ export function bindVariableDeclaration(
         const m = lookupHttpMethod(scope, init.name);
         if (m !== null) {
           scope.httpMethods.set(name, m);
-          continue;
-        }
-        if (isGrpcNamespace(scope, init.name)) {
-          scope.grpcNamespaces.set(name, true);
           continue;
         }
       }
