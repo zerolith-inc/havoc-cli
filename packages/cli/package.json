@@ -1,0 +1,59 @@
+{
+  "name": "havoc-run",
+  "version": "0.2.0",
+  "description": "CLI and local MCP server for Havoc high-density k6-compatible load testing cloud",
+  "homepage": "https://havoc.run",
+  "bugs": {
+    "url": "https://github.com/zerolith-inc/havoc-cli/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zerolith-inc/havoc-cli.git",
+    "directory": "packages/cli"
+  },
+  "bin": {
+    "havoc": "./bin/havoc.js"
+  },
+  "files": [
+    "bin/havoc.js",
+    "dist/index.js",
+    "dist/index.d.ts",
+    "examples/github-action/load-test.yml",
+    "LICENSE",
+    "README.md"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "effect": "4.2.1",
+    "ws": "8.23.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@charpy/contracts": "workspace:*",
+    "@types/node": "26.6.11",
+    "@types/ws": "8.18.1",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,76 @@
+diff --git a/dist/esm/parser/traverser/statement.js b/dist/esm/parser/traverser/statement.js
+index 34a6511c5836c9bbd1acde7cf81fed99286410b8..6eda2714a43702850bc5ed1e15e5d99016dd3477 100644
+--- a/dist/esm/parser/traverser/statement.js
++++ b/dist/esm/parser/traverser/statement.js
+@@ -990,7 +990,11 @@ export function parseExport() {
+     parseExportDeclaration();
+   } else {
+     // export { x, y as z } [from '...']
++    // tsTryParseExport consumed "type" before the opening brace.
++    const typeOnly = state.tokens.length === exportIndex + 2;
++    const oldIsType = typeOnly && pushTypeContext(0);
+     parseExportSpecifiers();
++    if (typeOnly) popTypeContext(oldIsType);
+     parseExportFrom();
+   }
+   state.tokens[exportIndex].rhsEndIndex = state.tokens.length;
+diff --git a/dist/esm/transformers/ESMImportTransformer.js b/dist/esm/transformers/ESMImportTransformer.js
+index b45cd3e022ba23199ee9d12bf0ae951f7d9ccc38..ce48ddfc53c9f466e09ffd2eb3a2507aac02cb02 100644
+--- a/dist/esm/transformers/ESMImportTransformer.js
++++ b/dist/esm/transformers/ESMImportTransformer.js
+@@ -206,7 +206,7 @@ export default class ESMImportTransformer extends Transformer {
+       this.tokens.copyToken();
+     }
+ 
+-    let foundNonTypeImport = false;
++    let foundNonTypeImport = this.tokens.matches2(tt.braceL, tt.braceR);
+     let foundAnyNamedImport = false;
+     let needsComma = false;
+ 
+@@ -361,7 +361,7 @@ export default class ESMImportTransformer extends Transformer {
+     this.tokens.copyExpectedToken(tt.braceL);
+ 
+     const isReExport = isExportFrom(this.tokens);
+-    let foundNonTypeExport = false;
++    let foundNonTypeExport = this.tokens.matches1(tt.braceR);
+     while (!this.tokens.matches1(tt.braceR)) {
+       const specifierInfo = getImportExportSpecifierInfo(this.tokens);
+       if (
+diff --git a/dist/parser/traverser/statement.js b/dist/parser/traverser/statement.js
+index 6be339159713006a1e71e734d513db2e3251e314..327c2818e0911564ba4d222e2b9a6361a79bc238 100644
+--- a/dist/parser/traverser/statement.js
++++ b/dist/parser/traverser/statement.js
+@@ -990,7 +990,11 @@ function parseClassSuper() {
+     parseExportDeclaration();
+   } else {
+     // export { x, y as z } [from '...']
++    // tsTryParseExport consumed "type" before the opening brace.
++    const typeOnly = _base.state.tokens.length === exportIndex + 2;
++    const oldIsType = typeOnly && _tokenizer.pushTypeContext(0);
+     parseExportSpecifiers();
++    if (typeOnly) _tokenizer.popTypeContext(oldIsType);
+     parseExportFrom();
+   }
+   _base.state.tokens[exportIndex].rhsEndIndex = _base.state.tokens.length;
+diff --git a/dist/transformers/ESMImportTransformer.js b/dist/transformers/ESMImportTransformer.js
+index d89e5ea339f110888d27d7d2f4c1c9b1b05b6aba..e1d2a223afcc7a443b3c4ad50fc58ad0557c27bd 100644
+--- a/dist/transformers/ESMImportTransformer.js
++++ b/dist/transformers/ESMImportTransformer.js
+@@ -206,7 +206,7 @@ var _Transformer = require('./Transformer'); var _Transformer2 = _interopRequire
+       this.tokens.copyToken();
+     }
+ 
+-    let foundNonTypeImport = false;
++    let foundNonTypeImport = this.tokens.matches2(_types.TokenType.braceL, _types.TokenType.braceR);
+     let foundAnyNamedImport = false;
+     let needsComma = false;
+ 
+@@ -361,7 +361,7 @@ var _Transformer = require('./Transformer'); var _Transformer2 = _interopRequire
+     this.tokens.copyExpectedToken(_types.TokenType.braceL);
+ 
+     const isReExport = _isExportFrom2.default.call(void 0, this.tokens);
+-    let foundNonTypeExport = false;
++    let foundNonTypeExport = this.tokens.matches1(_types.TokenType.braceR);
+     while (!this.tokens.matches1(_types.TokenType.braceR)) {
+       const specifierInfo = _getImportExportSpecifierInfo2.default.call(void 0, this.tokens);
+       if (

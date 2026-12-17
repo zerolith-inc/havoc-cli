@@ -1,0 +1,16 @@
+{
+  "name": "havoc-cli-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "pnpm --filter @charpy/contracts build && pnpm -r --filter=!@charpy/contracts --if-present build",
+    "check": "pnpm --filter @charpy/contracts build && pnpm -r --if-present check",
+    "test": "pnpm --filter @charpy/contracts build && pnpm -r --if-present test"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  },
+  "packageManager": "pnpm@11.9.0"
+}

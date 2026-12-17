@@ -1,0 +1,56 @@
+name: Load Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      vus:
+        description: "Virtual users"
+        required: false
+        default: "100"
+      duration:
+        description: "Test duration"
+        required: false
+        default: "60s"
+  pull_request:
+    paths:
+      - "perf/**"
+
+jobs:
+  havoc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TARGET_ORIGIN: ${{ vars.STAGING_ORIGIN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install Havoc
+        run: npm install -g havoc-run
+
+      - name: Preflight k6 script
+        run: |
+          havoc check perf/checkout.ts \
+            --vus "${{ inputs.vus || '25' }}" \
+            --duration "${{ inputs.duration || '30s' }}" \
+            --env TARGET_ORIGIN="$TARGET_ORIGIN"
+
+      - name: Run load test on Havoc
+        env:
+          HAVOC_API_KEY: ${{ secrets.HAVOC_API_KEY }}
+        run: |
+          set +e
+          havoc run perf/checkout.ts \
+            --vus "${{ inputs.vus || '25' }}" \
+            --duration "${{ inputs.duration || '30s' }}" \
+            --env TARGET_ORIGIN="$TARGET_ORIGIN"
+          code=$?
+          if [ "$code" -eq 99 ]; then
+            echo "::error::Load test thresholds failed (exit code 99)."
+          fi
+          exit "$code"
