@@ -21,6 +21,7 @@ export const MeResponseSchema = z.object({
     role: z.enum(["owner", "admin", "member"]),
     attestationSecret: z.string(),
     subscriptionNeedsAttention: z.boolean(),
+    unlimitedCredits: z.boolean().default(false),
   }),
   credits: z.object({
     availableMicroUsd: z.number().int(),
