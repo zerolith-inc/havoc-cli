@@ -70,16 +70,41 @@ export interface PreflightReport {
   estimatedVuh: number;
 }
 
+interface PreflightOverrides {
+  scriptName?: string;
+  vus?: number;
+  durationSec?: number;
+  iterations?: number;
+  env?: Record<string, string>;
+  verifiedDomains?: readonly string[];
+}
+
+export function preflightFailure(
+  overrides: PreflightOverrides,
+  message: string,
+  code: PreflightErrorCode = "script_compile_error",
+  targetHostnames: string[] = [],
+): PreflightReport {
+  return {
+    ok: false,
+    code,
+    errors: [message],
+    warnings: [],
+    vus: overrides.vus ?? 1,
+    durationSec: overrides.durationSec ?? 10,
+    explicitDuration: true,
+    iterations: overrides.iterations ?? null,
+    targetHostnames,
+    requiresVerifiedDomains: false,
+    estimatedMicroUsd: 0,
+    estimatedUsd: "0.0000",
+    estimatedVuh: 0,
+  };
+}
+
 export function preflightScript(
   source: string,
-  overrides: {
-    scriptName?: string;
-    vus?: number;
-    durationSec?: number;
-    iterations?: number;
-    env?: Record<string, string>;
-    verifiedDomains?: readonly string[];
-  } = {},
+  overrides: PreflightOverrides = {},
 ): PreflightReport {
   const analyzed = analyzeK6Script(source, {
     scriptName: overrides.scriptName,
@@ -90,40 +115,17 @@ export function preflightScript(
     },
   });
   if (!analyzed.ok) {
-    return {
-      ok: false,
-      code: analyzed.code,
-      errors: [analyzed.message],
-      warnings: [],
-      vus: overrides.vus ?? 1,
-      durationSec: overrides.durationSec ?? 10,
-      explicitDuration: true,
-      iterations: overrides.iterations ?? null,
-      targetHostnames: analyzed.targetHostnames ?? [],
-      requiresVerifiedDomains: false,
-      estimatedMicroUsd: 0,
-      estimatedUsd: "0.0000",
-      estimatedVuh: 0,
-    };
+    return preflightFailure(overrides, analyzed.message, analyzed.code, analyzed.targetHostnames);
   }
 
   const forbiddenImportErr = checkForbiddenNodeImports(analyzed.transpiledJs);
   if (forbiddenImportErr) {
-    return {
-      ok: false,
-      code: "script_compile_error",
-      errors: [forbiddenImportErr],
-      warnings: [],
-      vus: overrides.vus ?? 1,
-      durationSec: overrides.durationSec ?? 10,
-      explicitDuration: true,
-      iterations: overrides.iterations ?? null,
-      targetHostnames: analyzed.targetHostnames,
-      requiresVerifiedDomains: false,
-      estimatedMicroUsd: 0,
-      estimatedUsd: "0.0000",
-      estimatedVuh: 0,
-    };
+    return preflightFailure(
+      overrides,
+      forbiddenImportErr,
+      "script_compile_error",
+      analyzed.targetHostnames,
+    );
   }
 
   const plan = resolveRunExecutionPlan(analyzed, {

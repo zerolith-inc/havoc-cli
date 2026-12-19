@@ -1,10 +1,10 @@
-import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import { CLI_EXIT_UNVERIFIED_DOMAIN_CAP } from "@charpy/contracts";
 import { Effect } from "effect";
 import type { ParsedFlags } from "./flags.js";
 import type { CliIo } from "./io.js";
-import { preflightScript } from "./preflight.js";
+import { bundleScript } from "./modules.js";
+import { preflightFailure, preflightScript } from "./preflight.js";
 import { bundleLocalProtoFiles } from "./proto.js";
 import { startRun } from "./run.js";
 
@@ -15,16 +15,25 @@ export function scriptCommand(cmd: "check" | "run", flags: ParsedFlags, io: CliI
       io.stderr(`Error: Provide a script file path: havoc ${cmd} <script.js|ts>\n`);
       return 1;
     }
-    const source = yield* Effect.tryPromise((signal) =>
-      readFile(filePath, { encoding: "utf8", signal }),
-    );
-    const report = yield* Effect.try(() =>
-      preflightScript(source, {
-        scriptName: basename(filePath).trim(),
-        vus: flags.vus,
-        durationSec: flags.durationSec,
-        iterations: flags.iterations,
-        env: flags.envVars,
+    const overrides = {
+      scriptName: basename(filePath).trim(),
+      vus: flags.vus,
+      durationSec: flags.durationSec,
+      iterations: flags.iterations,
+      env: flags.envVars,
+    };
+    const { source, report } = yield* Effect.tryPromise((signal) =>
+      bundleScript(filePath, signal),
+    ).pipe(
+      Effect.match({
+        onSuccess: (script) => ({ source: script, report: preflightScript(script, overrides) }),
+        onFailure: ({ cause }) => ({
+          source: "",
+          report: preflightFailure(
+            overrides,
+            cause instanceof Error ? cause.message : String(cause),
+          ),
+        }),
       }),
     );
     let protoFiles: Record<string, string> | undefined;

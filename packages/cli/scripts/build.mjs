@@ -29,7 +29,14 @@ const result = await build({
   format: "esm",
   sourcemap: true,
   write: false,
-  external: ["@modelcontextprotocol/sdk", "@modelcontextprotocol/sdk/*", "effect", "ws", "zod"],
+  external: [
+    "@modelcontextprotocol/sdk",
+    "@modelcontextprotocol/sdk/*",
+    "effect",
+    "esbuild",
+    "ws",
+    "zod",
+  ],
 });
 
 for (const file of result.outputFiles) {

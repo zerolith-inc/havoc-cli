@@ -25,7 +25,7 @@ export function printUsage(io: CliIo): void {
       "Authentication:",
       "  Run 'havoc login' to authenticate in your browser via OAuth device flow.",
       "  For CI or non-interactive use, pass --api-key or set HAVOC_API_KEY (overrides stored login).",
-      "  'havoc check' runs completely offline and requires no credentials.",
+      "  'havoc check' requires no credentials and downloads any jslib.k6.io imports.",
       "",
     ].join("\n"),
   );

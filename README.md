@@ -30,13 +30,17 @@ Revoke your CLI session and remove local credentials:
 havoc logout
 ```
 
-## Offline preflight
+## Local preflight
 
-Run `havoc check` without logging in or setting any credentials. It checks syntax, imports, target hostnames, unverified domain caps, and estimated cost locally without sending traffic:
+Run `havoc check` without logging in or setting any credentials. It checks syntax, imports, target hostnames, unverified domain caps, and estimated cost locally without contacting test targets.
 
 ```sh
 havoc check ./load-test.ts --json
 ```
+
+Both `check` and `run` bundle relative `.js`, `.mjs`, `.ts` and `.json` imports. Local imports must stay inside the nearest directory containing `.git` or `package.json`, or the entry script directory if neither exists. gRPC `client.load()` paths remain relative to the entry script directory, including calls in imported helpers.
+
+Scripts importing `https://jslib.k6.io/` require network access. Havoc downloads those modules during preflight. Other remote hosts, Node.js builtins and npm imports are unsupported. The bundled script must fit within 512 KiB.
 
 ## Commands
 
